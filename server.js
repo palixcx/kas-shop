@@ -48,7 +48,6 @@ app.get('/', (req, res) => {
 
 // 4. ระบบสมาชิก (สมัครสมาชิก / เข้าสู่ระบบ)
 
-// สมัครสมาชิกใหม่
 app.post('/api/register', (req, res) => {
   const { name, email, password } = req.body;
   if (!name || !email || !password) {
@@ -67,14 +66,13 @@ app.post('/api/register', (req, res) => {
   });
 });
 
-// เข้าสู่ระบบ
 app.post('/api/login', (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ message: 'กรอกอีเมลและรหัสผ่านให้ครบ' });
   }
 
-  const sql = 'SELECT id, name, email FROM users WHERE email = ? AND password = ? LIMIT 1';
+  const sql = 'SELECT id, name, email, role FROM users WHERE email = ? AND password = ? LIMIT 1';
   db.query(sql, [email, password], (err, rows) => {
     if (err) {
       return res.status(500).json({ message: 'เข้าสู่ระบบไม่สำเร็จ', error: err.message });
@@ -86,10 +84,30 @@ app.post('/api/login', (req, res) => {
   });
 });
 
+function requireAdmin(req, res, next) {
+  const adminUserId = req.headers['x-user-id'] || req.body?.admin_user_id || req.query?.admin_user_id;
+  if (!adminUserId) {
+    return res.status(401).json({ message: 'ต้องเข้าสู่ระบบแอดมินก่อนนะ' });
+  }
+
+  db.query('SELECT id, role FROM users WHERE id = ? LIMIT 1', [adminUserId], (err, rows) => {
+    if (err) {
+      return res.status(500).json({ message: 'ตรวจสอบสิทธิ์ไม่สำเร็จ', error: err.message });
+    }
+    if (rows.length === 0 || rows[0].role !== 'admin') {
+      return res.status(403).json({ message: 'ไม่มีสิทธิ์เข้าใช้งานส่วนแอดมิน' });
+    }
+    next();
+  });
+}
+
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'admin.html'));
+});
+
 
 // 5. หมวดหมู่สินค้า (CATEGORIES)
 
-// ดึงหมวดหมู่ทั้งหมด
 app.get('/api/categories', (req, res) => {
   db.query('SELECT * FROM categories ORDER BY id ASC', (err, rows) => {
     if (err) {
@@ -99,8 +117,7 @@ app.get('/api/categories', (req, res) => {
   });
 });
 
-// เพิ่มหมวดหมู่ใหม่ (หลังบ้านแอดมิน)
-app.post('/api/categories', (req, res) => {
+app.post('/api/categories', requireAdmin, (req, res) => {
   const { name } = req.body;
   if (!name) {
     return res.status(400).json({ message: 'ระบุชื่อหมวดหมู่ด้วยนะ' });
@@ -117,7 +134,6 @@ app.post('/api/categories', (req, res) => {
 
 // 6. สินค้า (PRODUCTS)
 
-// ดึงสินค้าทั้งหมดพร้อมชื่อหมวดหมู่
 app.get('/api/products', (req, res) => {
   const sql = `
     SELECT p.*, c.name AS category_name
@@ -133,8 +149,7 @@ app.get('/api/products', (req, res) => {
   });
 });
 
-// เพิ่มสินค้าใหม่ (หลังบ้านแอดมิน)
-app.post('/api/products', (req, res) => {
+app.post('/api/products', requireAdmin, (req, res) => {
   const { category_id, name, price, stock, image_url } = req.body;
   if (!name || price === undefined) {
     return res.status(400).json({ message: 'กรอกชื่อสินค้าและราคาให้ครบ' });
@@ -159,8 +174,7 @@ app.post('/api/products', (req, res) => {
 
 // 7. คำสั่งซื้อและตัดสต็อก (ORDERS & ORDER_ITEMS)
 
-// ดึงรายการคำสั่งซื้อทั้งหมด
-app.get('/api/orders', (req, res) => {
+app.get('/api/orders', requireAdmin, (req, res) => {
   const sql = `
     SELECT o.*, u.name AS customer_name
     FROM orders o
@@ -175,7 +189,6 @@ app.get('/api/orders', (req, res) => {
   });
 });
 
-// ดึงรายละเอียดสินค้าในคำสั่งซื้อนั้นๆ
 app.get('/api/orders/:id/items', (req, res) => {
   const sql = `
     SELECT oi.*, p.name AS product_name
@@ -191,7 +204,6 @@ app.get('/api/orders/:id/items', (req, res) => {
   });
 });
 
-// สร้างคำสั่งซื้อใหม่ คำนวณยอดรวม และตัดสต็อกสินค้า
 app.post('/api/orders', async (req, res) => {
   const { user_id, shipping_address, items } = req.body;
   if (!user_id || !shipping_address || !Array.isArray(items) || items.length === 0) {
@@ -260,8 +272,7 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-// อัปเดตสถานะคำสั่งซื้อ (pending / paid / shipped)
-app.put('/api/orders/:id/status', (req, res) => {
+app.put('/api/orders/:id/status', requireAdmin, (req, res) => {
   const { status } = req.body;
   if (!status) {
     return res.status(400).json({ message: 'ระบุสถานะคำสั่งซื้อด้วยนะ' });

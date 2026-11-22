@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KAS SHOP — Admin Panel</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f5f5f5; color: #18181b; }
+    header { background: #111; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { background: #dc2626; color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 6px; margin-left: 8px; }
+    .container { max-width: 960px; margin: 28px auto; padding: 0 16px; }
+    .card { background: #fff; border: 1px solid #e4e4e7; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    h2 { margin: 0 0 14px; font-size: 18px; }
+    input, select, button { padding: 9px 12px; border-radius: 7px; border: 1px solid #d4d4d8; font-size: 14px; }
+    button { background: #111; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button.red { background: #dc2626; }
+    button.ghost { background: transparent; border: 1px solid #52525b; color: #fff; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+    th, td { border-bottom: 1px solid #e4e4e7; padding: 10px 8px; text-align: left; }
+    .msg { margin-top: 10px; font-size: 14px; color: #dc2626; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>KAS SHOP</strong><span class="badge">ADMIN</span>
+    </div>
+    <div id="admin-bar" class="hidden">
+      <span id="admin-name" style="margin-right: 12px; font-size: 14px;"></span>
+      <a href="/" style="color: #e4e4e7; margin-right: 12px; font-size: 14px; text-decoration: none;">หน้าร้าน</a>
+      <button class="ghost" onclick="logoutAdmin()">ออกจากระบบ</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- กล่องล็อกอินแอดมิน -->
+    <div id="login-box" class="card" style="max-width: 420px; margin: 40px auto;">
+      <h2>เข้าสู่ระบบผู้ดูแลระบบ</h2>
+      <form id="login-form" style="display: flex; flex-direction: column; gap: 10px;">
+        <input type="email" id="login-email" placeholder="อีเมลแอดมิน" required />
+        <input type="password" id="login-password" placeholder="รหัสผ่าน" required />
+        <button type="submit">เข้าสู่ระบบแอดมิน</button>
+      </form>
+      <div id="login-msg" class="msg"></div>
+    </div>
+
+    <!-- หน้าหลังบ้านแอดมิน -->
+    <div id="admin-panel" class="hidden">
+      <div class="card">
+        <h2>จัดการหมวดหมู่และสินค้า</h2>
+        <form id="cat-form" class="row" style="margin-bottom: 14px;">
+          <input type="text" id="cat-name" placeholder="ชื่อหมวดหมู่ เช่น เสื้อยืด, กางเกง" required />
+          <button type="submit">+ เพิ่มหมวดหมู่</button>
+        </form>
+
+        <form id="prod-form" class="row">
+          <select id="prod-cat"></select>
+          <input type="text" id="prod-name" placeholder="ชื่อสินค้า" required />
+          <input type="number" id="prod-price" placeholder="ราคา (บาท)" min="0" step="0.01" required style="width: 120px;" />
+          <input type="number" id="prod-stock" placeholder="สต็อก" min="0" required style="width: 100px;" />
+          <input type="text" id="prod-img" placeholder="เช่น /uploads/shirt1.jpg" />
+          <button type="submit" class="red">+ เพิ่มสินค้า</button>
+        </form>
+        <div id="admin-msg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>จัดการสถานะคำสั่งซื้อ</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>เลขที่บิล</th>
+              <th>ลูกค้า</th>
+              <th>ยอดรวม</th>
+              <th>สถานะ</th>
+              <th>อัปเดตสถานะ</th>
+            </tr>
+          </thead>
+          <tbody id="orders-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'kas_admin_user';
+    let currentAdmin = null;
+
+    function authHeaders() {
+      return {
+        'Content-Type': 'application/json',
+        'x-user-id': currentAdmin ? currentAdmin.id : ''
+      };
+    }
+
+    function showPanel(admin) {
+      currentAdmin = admin;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(admin));
+      document.getElementById('login-box').classList.add('hidden');
+      document.getElementById('admin-panel').classList.remove('hidden');
+      document.getElementById('admin-bar').classList.remove('hidden');
+      document.getElementById('admin-name').textContent = `แอดมิน: ${admin.name}`;
+      loadCategories();
+      loadOrders();
+    }
+
+    function logoutAdmin() {
+      currentAdmin = null;
+      localStorage.removeItem(STORAGE_KEY);
+      document.getElementById('admin-panel').classList.add('hidden');
+      document.getElementById('admin-bar').classList.add('hidden');
+      document.getElementById('login-box').classList.remove('hidden');
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msgEl = document.getElementById('login-msg');
+      msgEl.textContent = '';
+
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        msgEl.textContent = data.message || 'เข้าสู่ระบบไม่สำเร็จ';
+        return;
+      }
+      if (data.user.role !== 'admin') {
+        msgEl.textContent = 'บัญชีนี้ไม่มีสิทธิ์แอดมิน';
+        return;
+      }
+      showPanel(data.user);
+    });
+
+    async function loadCategories() {
+      const res = await fetch('/api/categories');
+      const cats = await res.json();
+      const select = document.getElementById('prod-cat');
+      select.innerHTML = '<option value="">-- เลือกหมวดหมู่ --</option>' +
+        cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    }
+
+    document.getElementById('cat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('cat-name');
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ name: input.value.trim() })
+      });
+      const data = await res.json();
+      document.getElementById('admin-msg').textContent = data.message || '';
+      if (res.ok) {
+        input.value = '';
+        loadCategories();
+      }
+    });
+
+    document.getElementById('prod-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        category_id: document.getElementById('prod-cat').value || null,
+        name: document.getElementById('prod-name').value.trim(),
+        price: document.getElementById('prod-price').value,
+        stock: document.getElementById('prod-stock').value,
+        image_url: document.getElementById('prod-img').value.trim() || null
+      };
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      document.getElementById('admin-msg').textContent = data.message || '';
+      if (res.ok) {
+        document.getElementById('prod-form').reset();
+      }
+    });
+
+    async function loadOrders() {
+      const res = await fetch('/api/orders', { headers: authHeaders() });
+      if (!res.ok) return;
+      const orders = await res.json();
+      const tbody = document.getElementById('orders-body');
+      tbody.innerHTML = orders.map(o => `
+        <tr>
+          <td>#${o.id}</td>
+          <td>${o.customer_name || '-'}</td>
+          <td>฿${Number(o.total_amount).toLocaleString()}</td>
+          <td>${o.status}</td>
+          <td>
+            <select onchange="updateStatus(${o.id}, this.value)">
+              <option value="pending" ${o.status === 'pending' ? 'selected' : ''}>pending</option>
+              <option value="paid" ${o.status === 'paid' ? 'selected' : ''}>paid</option>
+              <option value="shipped" ${o.status === 'shipped' ? 'selected' : ''}>shipped</option>
+            </select>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function updateStatus(orderId, status) {
+      const res = await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({ status })
+      });
+      const data = await res.json();
+      document.getElementById('admin-msg').textContent = data.message || '';
+      if (res.ok) loadOrders();
+    }
+
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.role === 'admin') showPanel(parsed);
+      } catch (_) {}
+    }
+  </script>
+</body>
+</html>
