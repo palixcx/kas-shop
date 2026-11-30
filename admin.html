@@ -89,6 +89,15 @@
     const STORAGE_KEY = 'kas_admin_user';
     let currentAdmin = null;
 
+    function formatOrderStatus(status) {
+      const statusMap = {
+        pending: 'รอชำระเงิน',
+        paid: 'ชำระเงินแล้ว',
+        shipped: 'จัดส่งแล้ว'
+      };
+      return statusMap[status] || status || '-';
+    }
+
     function authHeaders() {
       return {
         'Content-Type': 'application/json',
@@ -196,12 +205,12 @@
           <td>#${o.id}</td>
           <td>${o.customer_name || '-'}</td>
           <td>฿${Number(o.total_amount).toLocaleString()}</td>
-          <td>${o.status}</td>
+          <td>${formatOrderStatus(o.status)}</td>
           <td>
             <select onchange="updateStatus(${o.id}, this.value)">
-              <option value="pending" ${o.status === 'pending' ? 'selected' : ''}>pending</option>
-              <option value="paid" ${o.status === 'paid' ? 'selected' : ''}>paid</option>
-              <option value="shipped" ${o.status === 'shipped' ? 'selected' : ''}>shipped</option>
+              <option value="pending" ${o.status === 'pending' ? 'selected' : ''}>${formatOrderStatus('pending')}</option>
+              <option value="paid" ${o.status === 'paid' ? 'selected' : ''}>${formatOrderStatus('paid')}</option>
+              <option value="shipped" ${o.status === 'shipped' ? 'selected' : ''}>${formatOrderStatus('shipped')}</option>
             </select>
           </td>
         </tr>
