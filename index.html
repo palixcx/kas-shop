@@ -191,3 +191,83 @@
             <div style="display:flex; flex-direction:column; gap:10px;">
               <label style="font-size:13px; font-weight:600;">อีเมล</label>
               <input id="loginEmail"
+              <input id="loginEmail" type="email" placeholder="name@example.com" />
+              <label style="font-size:13px; font-weight:600;">รหัสผ่าน</label>
+              <input id="loginPassword" type="password" placeholder="••••••••" />
+              <button class="btn" onclick="loginCustomer()">เข้าสู่ระบบ</button>
+              <p id="loginStatus" style="font-size:13px; color:#e60012; margin:4px 0 0;"></p>
+            </div>
+          </div>
+
+          <div>
+            <h3 style="margin-top:0;">สมัครสมาชิก</h3>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <label style="font-size:13px; font-weight:600;">ชื่อ-นามสกุล</label>
+              <input id="regName" type="text" placeholder="ชื่อของคุณ" />
+              <label style="font-size:13px; font-weight:600;">อีเมล</label>
+              <input id="regEmail" type="email" placeholder="name@example.com" />
+              <label style="font-size:13px; font-weight:600;">รหัสผ่าน</label>
+              <input id="regPassword" type="password" placeholder="ตั้งรหัสผ่าน" />
+              <button class="btn btn-light" onclick="registerCustomer()">สมัครสมาชิก</button>
+              <p id="regStatus" style="font-size:13px; color:#15803d; margin:4px 0 0;"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function switchTab(tabName) {
+      const panels = {
+        shop: document.getElementById('tab-shop'),
+        orders: document.getElementById('tab-orders'),
+        auth: document.getElementById('tab-auth')
+      };
+
+      const buttons = {
+        shop: document.getElementById('nav-shop'),
+        orders: document.getElementById('nav-orders'),
+        auth: document.getElementById('nav-auth')
+      };
+
+      Object.keys(panels).forEach((key) => {
+        if (panels[key]) panels[key].classList.remove('active');
+        if (buttons[key]) buttons[key].classList.remove('active');
+      });
+
+      if (panels[tabName]) panels[tabName].classList.add('active');
+      if (buttons[tabName]) buttons[tabName].classList.add('active');
+    }
+
+    function renderProducts() {
+      const grid = document.getElementById('productGrid');
+      if (!grid) return;
+      if (!grid.innerHTML.trim()) {
+        grid.innerHTML = '<p style="color:#666; font-size:14px;">พร้อมเชื่อมต่อรายการสินค้าจากระบบ</p>';
+      }
+    }
+
+    function checkout() {
+      alert('พร้อมเชื่อมต่อระบบสร้างคำสั่งซื้อและ QR ครับ');
+    }
+
+    function confirmPaid() {
+      const msg = document.getElementById('payMsg');
+      if (msg) msg.textContent = 'รับแจ้งโอนเงินเรียบร้อยแล้ว';
+    }
+
+    function loginCustomer() {
+      const status = document.getElementById('loginStatus');
+      if (status) status.textContent = 'พร้อมเชื่อมต่อ API เข้าสู่ระบบ';
+    }
+
+    function registerCustomer() {
+      const status = document.getElementById('regStatus');
+      if (status) status.textContent = 'พร้อมเชื่อมต่อ API สมัครสมาชิก';
+    }
+
+    renderProducts();
+  </script>
+</body>
+</html>
