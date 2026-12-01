@@ -82,13 +82,12 @@
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 10px 12px; border-bottom: 1px solid #ececec; text-align: left; }
     th { background: #f8f8f8; font-weight: 700; }
-    .badge-status { padding: 3px 8px; font-size: 11px; font-weight: 700; background: #f3f4f6; color: #374151; }
+    .badge-status { padding: 3px 8px; font-size: 11px; font-weight: 700; background: #f3f4f6; color: #374151; display: inline-block; }
     .badge-paid { background: #dcfce7; color: #166534; }
 
     /* Auth */
     .auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
     @media (max-width: 700px) { .auth-grid { grid-template-columns: 1fr; } }
-    .auth-card { max-width: 420px; margin: 16px auto; border: 1px solid #e5e5e5; padding: 24px; background: #ffffff; }
   </style>
 </head>
 <body>
@@ -190,7 +189,6 @@
             <h3 style="margin-top:0;">เข้าสู่ระบบ</h3>
             <div style="display:flex; flex-direction:column; gap:10px;">
               <label style="font-size:13px; font-weight:600;">อีเมล</label>
-              <input id="loginEmail"
               <input id="loginEmail" type="email" placeholder="name@example.com" />
               <label style="font-size:13px; font-weight:600;">รหัสผ่าน</label>
               <input id="loginPassword" type="password" placeholder="••••••••" />
@@ -218,6 +216,35 @@
   </div>
 
   <script>
+    const CUSTOMER_STORAGE_KEY = 'kas_customer_user';
+    let currentUser = null;
+
+    function formatOrderStatus(status) {
+      const map = {
+        pending: 'รอชำระเงิน',
+        paid: 'ชำระเงินแล้ว',
+        shipped: 'จัดส่งแล้ว'
+      };
+      return map[status] || status || '-';
+    }
+
+    function updateHeaderUser() {
+      const el = document.getElementById('headerUser');
+      if (!el) return;
+      if (currentUser && currentUser.name) {
+        el.innerHTML = `${currentUser.name} · <button type="button" onclick="logoutCustomer()" style="background:none;border:none;color:#e60012;font-weight:700;cursor:pointer;padding:0;">ออกจากระบบ</button>`;
+      } else {
+        el.textContent = 'ยังไม่ได้เข้าสู่ระบบ';
+      }
+    }
+
+    function logoutCustomer() {
+      currentUser = null;
+      localStorage.removeItem(CUSTOMER_STORAGE_KEY);
+      updateHeaderUser();
+      renderOrdersTable([]);
+    }
+
     function switchTab(tabName) {
       const panels = {
         shop: document.getElementById('tab-shop'),
@@ -238,6 +265,10 @@
 
       if (panels[tabName]) panels[tabName].classList.add('active');
       if (buttons[tabName]) buttons[tabName].classList.add('active');
+
+      if (tabName === 'orders') {
+        loadCustomerOrders();
+      }
     }
 
     function renderProducts() {
@@ -245,6 +276,65 @@
       if (!grid) return;
       if (!grid.innerHTML.trim()) {
         grid.innerHTML = '<p style="color:#666; font-size:14px;">พร้อมเชื่อมต่อรายการสินค้าจากระบบ</p>';
+      }
+    }
+
+    function renderOrdersTable(orders) {
+      const tbody = document.getElementById('ordersTableBody');
+      if (!tbody) return;
+
+      if (!currentUser) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#666;">กรุณาเข้าสู่ระบบเพื่อดูประวัติคำสั่งซื้อ</td></tr>';
+        return;
+      }
+
+      if (!Array.isArray(orders) || orders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#666;">ยังไม่มีประวัติคำสั่งซื้อ</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = orders.map((o) => {
+        const badgeClass = o.status === 'paid' || o.status === 'shipped' ? 'badge-status badge-paid' : 'badge-status';
+        return `
+          <tr>
+            <td>#${o.id}</td>
+            <td>${o.customer_name || currentUser.name || '-'}</td>
+            <td>${o.shipping_address || '-'}</td>
+            <td>฿${Number(o.total_amount || 0).toLocaleString()}</td>
+            <td><span class="${badgeClass}">${formatOrderStatus(o.status)}</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadCustomerOrders() {
+      const tbody = document.getElementById('ordersTableBody');
+      if (!tbody) return;
+
+      if (!currentUser) {
+        renderOrdersTable([]);
+        return;
+      }
+
+      tbody.innerHTML = '<tr><td colspan="5" style="color:#666;">กำลังโหลดประวัติคำสั่งซื้อ...</td></tr>';
+
+      try {
+        const res = await fetch('/api/orders', {
+          headers: {
+            'x-user-id': currentUser.id ? String(currentUser.id) : ''
+          }
+        });
+        if (!res.ok) {
+          tbody.innerHTML = '<tr><td colspan="5" style="color:#e60012;">โหลดประวัติคำสั่งซื้อไม่สำเร็จ</td></tr>';
+          return;
+        }
+        const orders = await res.json();
+        const mine = Array.isArray(orders)
+          ? orders.filter((o) => !o.user_id || Number(o.user_id) === Number(currentUser.id))
+          : [];
+        renderOrdersTable(mine);
+      } catch (_) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color:#e60012;">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</td></tr>';
       }
     }
 
@@ -257,16 +347,92 @@
       if (msg) msg.textContent = 'รับแจ้งโอนเงินเรียบร้อยแล้ว';
     }
 
-    function loginCustomer() {
+    async function loginCustomer() {
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
       const status = document.getElementById('loginStatus');
-      if (status) status.textContent = 'พร้อมเชื่อมต่อ API เข้าสู่ระบบ';
+
+      if (!email || !password) {
+        status.style.color = '#e60012';
+        status.textContent = 'กรอกอีเมลกับรหัสผ่านก่อนนะ';
+        return;
+      }
+
+      status.style.color = '#333333';
+      status.textContent = 'กำลังเข้าสู่ระบบ...';
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          status.style.color = '#e60012';
+          status.textContent = data.message || 'เข้าสู่ระบบไม่สำเร็จ';
+          return;
+        }
+
+        currentUser = data.user;
+        localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(currentUser));
+        updateHeaderUser();
+
+        status.style.color = '#15803d';
+        status.textContent = `เข้าสู่ระบบสำเร็จ (${currentUser.name})`;
+        switchTab('shop');
+      } catch (_) {
+        status.style.color = '#e60012';
+        status.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
+      }
     }
 
-    function registerCustomer() {
+    async function registerCustomer() {
+      const name = document.getElementById('regName').value.trim();
+      const email = document.getElementById('regEmail').value.trim();
+      const password = document.getElementById('regPassword').value;
       const status = document.getElementById('regStatus');
-      if (status) status.textContent = 'พร้อมเชื่อมต่อ API สมัครสมาชิก';
+
+      if (!name || !email || !password) {
+        status.style.color = '#e60012';
+        status.textContent = 'กรอกข้อมูลให้ครบก่อนนะ';
+        return;
+      }
+
+      status.style.color = '#333333';
+      status.textContent = 'กำลังสมัครสมาชิก...';
+
+      try {
+        const res = await fetch('/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, password })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          status.style.color = '#e60012';
+          status.textContent = data.message || 'สมัครสมาชิกไม่สำเร็จ';
+          return;
+        }
+
+        status.style.color = '#15803d';
+        status.textContent = 'สมัครสมาชิกสำเร็จแล้ว ล็อกอินได้เลย!';
+      } catch (_) {
+        status.style.color = '#e60012';
+        status.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
+      }
     }
 
+    const savedUser = localStorage.getItem(CUSTOMER_STORAGE_KEY);
+    if (savedUser) {
+      try {
+        currentUser = JSON.parse(savedUser);
+      } catch (_) {}
+    }
+
+    updateHeaderUser();
     renderProducts();
   </script>
 </body>
