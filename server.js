@@ -1,4 +1,3 @@
-
 // 1. โหลด LIBRARY และตั้งค่าเริ่มต้น
 
 require('dotenv').config();
@@ -15,9 +14,9 @@ const PORT = process.env.PORT || 5000;
 
 // 2. MIDDLEWARE และโฟลเดอร์ไฟล์ static (/uploads)
 
-app.use(cors()); // อนุญาตให้หน้าเว็บเรียก API ข้าม origin ได้
-app.use(express.json()); // แปลงข้อมูล JSON ที่ส่งมาจากหน้าเว็บ
-app.use('/uploads', express.static(path.join(__dirname, 'uploads'))); // เปิดให้เข้าถึงรูปในโฟลเดอร์ uploads
+app.use(cors());
+app.use(express.json());
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 
 // 3. เชื่อมต่อฐานข้อมูล MYSQL (kas_shop)
@@ -184,6 +183,26 @@ app.get('/api/orders', requireAdmin, (req, res) => {
   db.query(sql, (err, rows) => {
     if (err) {
       return res.status(500).json({ message: 'ดึงคำสั่งซื้อไม่สำเร็จ', error: err.message });
+    }
+    res.json(rows);
+  });
+});
+
+app.get('/api/orders/user/:userId', (req, res) => {
+  const userId = Number(req.params.userId);
+  if (!userId) {
+    return res.status(400).json({ message: 'ไม่พบข้อมูลผู้ใช้' });
+  }
+
+  const sql = `
+    SELECT id, user_id, shipping_address, total_amount, status, created_at
+    FROM orders
+    WHERE user_id = ?
+    ORDER BY id DESC
+  `;
+  db.query(sql, [userId], (err, rows) => {
+    if (err) {
+      return res.status(500).json({ message: 'ดึงประวัติคำสั่งซื้อไม่สำเร็จ', error: err.message });
     }
     res.json(rows);
   });

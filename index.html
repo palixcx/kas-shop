@@ -46,6 +46,7 @@
 
     .btn { background: #111111; color: #ffffff; border: none; padding: 10px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
     .btn:hover { background: #333333; }
+    .btn:disabled { background: #aaaaaa; cursor: not-allowed; }
     .btn-red { background: #e60012; color: #ffffff; }
     .btn-red:hover { background: #c40010; }
     .btn-sm { padding: 6px 10px; font-size: 12px; }
@@ -146,6 +147,7 @@
           </div>
           <input id="shippingAddress" placeholder="กรอกที่อยู่สำหรับจัดส่ง..." style="width:100%; margin-bottom:10px;" />
           <button class="btn btn-red" style="width:100%;" onclick="checkout()">ยืนยันคำสั่งซื้อและสร้าง QR</button>
+          <p id="checkoutMsg" style="font-size:12px; color:#e60012; margin:8px 0 0;"></p>
 
           <!-- กล่อง QR จ่ายเงินตามยอดบิล -->
           <div id="paymentQrBox" class="qr-box" style="display:none;">
@@ -218,6 +220,10 @@
   <script>
     const CUSTOMER_STORAGE_KEY = 'kas_customer_user';
     let currentUser = null;
+    let allCategories = [];
+    let allProducts = [];
+    let selectedCategoryId = 'all';
+    let cart = [];
 
     function formatOrderStatus(status) {
       const map = {
@@ -271,12 +277,219 @@
       }
     }
 
+    async function loadCategoriesAndProducts() {
+      try {
+        const [catRes, prodRes] = await Promise.all([
+          fetch('/api/categories'),
+          fetch('/api/products')
+        ]);
+
+        if (catRes.ok) {
+          allCategories = await catRes.json();
+        }
+        if (prodRes.ok) {
+          allProducts = await prodRes.json();
+        }
+      } catch (_) {}
+
+      renderCategoryPills();
+      renderProducts();
+    }
+
+    function selectCategory(catId) {
+      selectedCategoryId = catId;
+      renderCategoryPills();
+      renderProducts();
+    }
+
+    function renderCategoryPills() {
+      const wrap = document.getElementById('categoryPills');
+      if (!wrap) return;
+
+      const pills = [
+        `<button class="pill ${selectedCategoryId === 'all' ? 'active' : ''}" onclick="selectCategory('all')">ทั้งหมด</button>`,
+        ...allCategories.map((c) => `
+          <button class="pill ${String(selectedCategoryId) === String(c.id) ? 'active' : ''}" onclick="selectCategory('${c.id}')">${c.name}</button>
+        `)
+      ];
+      wrap.innerHTML = pills.join('');
+    }
+
     function renderProducts() {
       const grid = document.getElementById('productGrid');
       if (!grid) return;
-      if (!grid.innerHTML.trim()) {
-        grid.innerHTML = '<p style="color:#666; font-size:14px;">พร้อมเชื่อมต่อรายการสินค้าจากระบบ</p>';
+
+      const keyword = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+
+      const filtered = allProducts.filter((p) => {
+        const matchCat = selectedCategoryId === 'all' || String(p.category_id) === String(selectedCategoryId);
+        const matchSearch = !keyword || (p.name || '').toLowerCase().includes(keyword) || (p.category_name || '').toLowerCase().includes(keyword);
+        return matchCat && matchSearch;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = '<p style="color:#666; font-size:14px;">ยังไม่มีสินค้าในหมวดนี้</p>';
+        return;
       }
+
+      grid.innerHTML = filtered.map((p) => {
+        const outOfStock = Number(p.stock) <= 0;
+        const imgSrc = p.image_url || 'https://placehold.co/400x400/f4f4f4/111111?text=KAS+SHOP';
+        return `
+          <div class="prod-card">
+            <div>
+              <img class="prod-img" src="${imgSrc}" alt="${p.name}" onerror="this.src='https://placehold.co/400x400/f4f4f4/111111?text=KAS+SHOP'" />
+              <div class="prod-body">
+                <div class="prod-cat">${p.category_name || 'GENERAL'}</div>
+                <div class="prod-name">${p.name}</div>
+                <div class="prod-price">฿${Number(p.price || 0).toLocaleString()}</div>
+                <div class="prod-stock">คงเหลือ ${Number(p.stock || 0)} ชิ้น</div>
+              </div>
+            </div>
+            <div class="prod-foot">
+              <button class="btn" ${outOfStock ? 'disabled' : ''} onclick="addToCart(${p.id})">
+                ${outOfStock ? 'สินค้าหมด' : '+ เพิ่มลงตะกร้า'}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function addToCart(productId) {
+      const prod = allProducts.find((p) => Number(p.id) === Number(productId));
+      if (!prod || Number(prod.stock) <= 0) return;
+
+      const existing = cart.find((item) => Number(item.product_id) === Number(productId));
+      if (existing) {
+        if (existing.quantity < Number(prod.stock)) {
+          existing.quantity += 1;
+        }
+      } else {
+        cart.push({
+          product_id: prod.id,
+          name: prod.name,
+          price: Number(prod.price),
+          stock: Number(prod.stock),
+          quantity: 1
+        });
+      }
+      renderCart();
+    }
+
+    function changeQty(productId, delta) {
+      const idx = cart.findIndex((item) => Number(item.product_id) === Number(productId));
+      if (idx === -1) return;
+
+      const nextQty = cart[idx].quantity + delta;
+      if (nextQty <= 0) {
+        cart.splice(idx, 1);
+      } else if (nextQty <= cart[idx].stock) {
+        cart[idx].quantity = nextQty;
+      }
+      renderCart();
+    }
+
+    function renderCart() {
+      const listEl = document.getElementById('cartItems');
+      const totalEl = document.getElementById('cartTotal');
+      if (!listEl || !totalEl) return;
+
+      if (cart.length === 0) {
+        listEl.innerHTML = '<p style="color:#777; font-size:13px;">ยังไม่มีสินค้าในตะกร้า</p>';
+        totalEl.textContent = '฿0';
+        return;
+      }
+
+      let total = 0;
+      listEl.innerHTML = cart.map((item) => {
+        total += item.price * item.quantity;
+        return `
+          <div class="cart-row">
+            <div>
+              <div style="font-weight:700;">${item.name}</div>
+              <div style="color:#666;">฿${item.price.toLocaleString()} × ${item.quantity}</div>
+            </div>
+            <div class="qty-ctrl">
+              <button class="btn btn-light btn-sm" onclick="changeQty(${item.product_id}, -1)">-</button>
+              <span>${item.quantity}</span>
+              <button class="btn btn-light btn-sm" onclick="changeQty(${item.product_id}, 1)">+</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      totalEl.textContent = `฿${total.toLocaleString()}`;
+    }
+
+    async function checkout() {
+      const msgEl = document.getElementById('checkoutMsg');
+      const address = (document.getElementById('shippingAddress')?.value || '').trim();
+      msgEl.textContent = '';
+
+      if (!currentUser) {
+        msgEl.textContent = 'กรุณาเข้าสู่ระบบก่อนสั่งซื้อนะ';
+        switchTab('auth');
+        return;
+      }
+
+      if (cart.length === 0) {
+        msgEl.textContent = 'เลือกสินค้าลงตะกร้าก่อนนะ';
+        return;
+      }
+
+      if (!address) {
+        msgEl.textContent = 'กรอกที่อยู่สำหรับจัดส่งก่อนนะ';
+        return;
+      }
+
+      msgEl.style.color = '#333333';
+      msgEl.textContent = 'กำลังสร้างคำสั่งซื้อ...';
+
+      try {
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: currentUser.id,
+            shipping_address: address,
+            items: cart.map((c) => ({ product_id: c.product_id, quantity: c.quantity }))
+          })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          msgEl.style.color = '#e60012';
+          msgEl.textContent = data.message || 'สร้างคำสั่งซื้อไม่สำเร็จ';
+          return;
+        }
+
+        msgEl.style.color = '#15803d';
+        msgEl.textContent = `สั่งซื้อสำเร็จ บิล #${data.orderId}`;
+        cart = [];
+        renderCart();
+        loadCategoriesAndProducts();
+
+        // สร้าง QR พร้อมเพย์ตามยอดบิล
+        const qrRes = await fetch(`/api/payment-qr?amount=${encodeURIComponent(data.totalAmount)}`);
+        if (qrRes.ok) {
+          const qrData = await qrRes.json();
+          document.getElementById('qrOrderId').textContent = `#${data.orderId}`;
+          document.getElementById('qrAmount').textContent = `฿${Number(qrData.amount).toLocaleString()}`;
+          document.getElementById('qrImage').src = qrData.qrDataUrl;
+          document.getElementById('qrPhone').textContent = qrData.promptpayId;
+          document.getElementById('payMsg').textContent = '';
+          document.getElementById('paymentQrBox').style.display = 'block';
+        }
+      } catch (_) {
+        msgEl.style.color = '#e60012';
+        msgEl.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้';
+      }
+    }
+
+    function confirmPaid() {
+      const msg = document.getElementById('payMsg');
+      if (msg) msg.textContent = 'รับแจ้งโอนเงินเรียบร้อยแล้ว รอแอดมินตรวจสอบสถานะบิล';
     }
 
     function renderOrdersTable(orders) {
@@ -298,7 +511,7 @@
         return `
           <tr>
             <td>#${o.id}</td>
-            <td>${o.customer_name || currentUser.name || '-'}</td>
+            <td>${currentUser.name || '-'}</td>
             <td>${o.shipping_address || '-'}</td>
             <td>฿${Number(o.total_amount || 0).toLocaleString()}</td>
             <td><span class="${badgeClass}">${formatOrderStatus(o.status)}</span></td>
@@ -311,7 +524,7 @@
       const tbody = document.getElementById('ordersTableBody');
       if (!tbody) return;
 
-      if (!currentUser) {
+      if (!currentUser || !currentUser.id) {
         renderOrdersTable([]);
         return;
       }
@@ -319,32 +532,16 @@
       tbody.innerHTML = '<tr><td colspan="5" style="color:#666;">กำลังโหลดประวัติคำสั่งซื้อ...</td></tr>';
 
       try {
-        const res = await fetch('/api/orders', {
-          headers: {
-            'x-user-id': currentUser.id ? String(currentUser.id) : ''
-          }
-        });
+        const res = await fetch(`/api/orders/user/${currentUser.id}`);
         if (!res.ok) {
           tbody.innerHTML = '<tr><td colspan="5" style="color:#e60012;">โหลดประวัติคำสั่งซื้อไม่สำเร็จ</td></tr>';
           return;
         }
         const orders = await res.json();
-        const mine = Array.isArray(orders)
-          ? orders.filter((o) => !o.user_id || Number(o.user_id) === Number(currentUser.id))
-          : [];
-        renderOrdersTable(mine);
+        renderOrdersTable(orders);
       } catch (_) {
         tbody.innerHTML = '<tr><td colspan="5" style="color:#e60012;">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</td></tr>';
       }
-    }
-
-    function checkout() {
-      alert('พร้อมเชื่อมต่อระบบสร้างคำสั่งซื้อและ QR ครับ');
-    }
-
-    function confirmPaid() {
-      const msg = document.getElementById('payMsg');
-      if (msg) msg.textContent = 'รับแจ้งโอนเงินเรียบร้อยแล้ว';
     }
 
     async function loginCustomer() {
@@ -433,7 +630,7 @@
     }
 
     updateHeaderUser();
-    renderProducts();
+    loadCategoriesAndProducts();
   </script>
 </body>
 </html>
