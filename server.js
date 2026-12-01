@@ -170,6 +170,25 @@ app.post('/api/products', requireAdmin, (req, res) => {
   );
 });
 
+app.delete('/api/products/:id', requireAdmin, (req, res) => {
+  const productId = Number(req.params.id);
+  if (!productId) {
+    return res.status(400).json({ message: 'รหัสสินค้าไม่ถูกต้อง' });
+  }
+
+  db.query('DELETE FROM products WHERE id = ?', [productId], (err, result) => {
+    if (err) {
+      if (err.code === 'ER_ROW_IS_REFERENCED_2') {
+        return res.status(409).json({ message: 'ลบไม่ได้เพราะสินค้านี้เคยอยู่ในคำสั่งซื้อแล้ว' });
+      }
+      return res.status(500).json({ message: 'ลบสินค้าไม่สำเร็จ', error: err.message });
+    }
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'ไม่พบสินค้านี้' });
+    }
+    res.json({ message: 'ลบสินค้าสำเร็จ' });
+  });
+});
 
 // 7. คำสั่งซื้อและตัดสต็อก (ORDERS & ORDER_ITEMS)
 

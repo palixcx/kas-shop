@@ -14,7 +14,9 @@
     h2 { margin: 0 0 14px; font-size: 18px; }
     input, select, button { padding: 9px 12px; border-radius: 7px; border: 1px solid #d4d4d8; font-size: 14px; }
     button { background: #111; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button:hover { opacity: 0.9; }
     button.red { background: #dc2626; }
+    button.sm { padding: 6px 10px; font-size: 12px; }
     button.ghost { background: transparent; border: 1px solid #52525b; color: #fff; }
     .row { display: flex; gap: 10px; flex-wrap: wrap; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
@@ -68,6 +70,23 @@
       </div>
 
       <div class="card">
+        <h2>รายการสินค้า</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>ชื่อสินค้า</th>
+              <th>หมวดหมู่</th>
+              <th>ราคา</th>
+              <th>สต็อก</th>
+              <th>จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="products-body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
         <h2>จัดการสถานะคำสั่งซื้อ</h2>
         <table>
           <thead>
@@ -101,8 +120,15 @@
     function authHeaders() {
       return {
         'Content-Type': 'application/json',
-        'x-user-id': currentAdmin ? currentAdmin.id : ''
+        'x-user-id': currentAdmin ? String(currentAdmin.id) : ''
       };
+    }
+
+    function setAdminMsg(text, isSuccess = false) {
+      const el = document.getElementById('admin-msg');
+      if (!el) return;
+      el.style.color = isSuccess ? '#15803d' : '#dc2626';
+      el.textContent = text || '';
     }
 
     function showPanel(admin) {
@@ -113,6 +139,7 @@
       document.getElementById('admin-bar').classList.remove('hidden');
       document.getElementById('admin-name').textContent = `แอดมิน: ${admin.name}`;
       loadCategories();
+      loadProducts();
       loadOrders();
     }
 
@@ -152,10 +179,55 @@
 
     async function loadCategories() {
       const res = await fetch('/api/categories');
+      if (!res.ok) return;
       const cats = await res.json();
       const select = document.getElementById('prod-cat');
       select.innerHTML = '<option value="">-- เลือกหมวดหมู่ --</option>' +
         cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    }
+
+    async function loadProducts() {
+      const tbody = document.getElementById('products-body');
+      if (!tbody) return;
+      const res = await fetch('/api/products');
+      if (!res.ok) return;
+      const prods = await res.json();
+
+      if (!Array.isArray(prods) || prods.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:#666;">ยังไม่มีสินค้าในระบบ</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = prods.map(p => `
+        <tr>
+          <td>#${p.id}</td>
+          <td>${p.name}</td>
+          <td>${p.category_name || '-'}</td>
+          <td>฿${Number(p.price || 0).toLocaleString()}</td>
+          <td>${Number(p.stock || 0)}</td>
+          <td>
+            <button type="button" class="red sm" onclick="deleteProduct(${p.id}, '${String(p.name || '').replace(/'/g, "\\'")}')">ลบ</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function deleteProduct(productId, productName) {
+      if (!confirm(`ยืนยันลบสินค้า "${productName}" (#${productId}) ใช่ไหม?`)) return;
+
+      try {
+        const res = await fetch(`/api/products/${productId}`, {
+          method: 'DELETE',
+          headers: authHeaders()
+        });
+        const data = await res.json();
+        setAdminMsg(data.message || '', res.ok);
+        if (res.ok) {
+          loadProducts();
+        }
+      } catch (_) {
+        setAdminMsg('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', false);
+      }
     }
 
     document.getElementById('cat-form').addEventListener('submit', async (e) => {
@@ -167,7 +239,7 @@
         body: JSON.stringify({ name: input.value.trim() })
       });
       const data = await res.json();
-      document.getElementById('admin-msg').textContent = data.message || '';
+      setAdminMsg(data.message || '', res.ok);
       if (res.ok) {
         input.value = '';
         loadCategories();
@@ -189,9 +261,10 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      document.getElementById('admin-msg').textContent = data.message || '';
+      setAdminMsg(data.message || '', res.ok);
       if (res.ok) {
         document.getElementById('prod-form').reset();
+        loadProducts();
       }
     });
 
@@ -224,7 +297,7 @@
         body: JSON.stringify({ status })
       });
       const data = await res.json();
-      document.getElementById('admin-msg').textContent = data.message || '';
+      setAdminMsg(data.message || '', res.ok);
       if (res.ok) loadOrders();
     }
 
